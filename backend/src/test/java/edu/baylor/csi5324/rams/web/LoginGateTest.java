@@ -75,9 +75,9 @@ class LoginGateTest {
     @Test
     void idsInParametersAndPathsMustBelongToTheSignedInApplicant() throws Exception {
         MockHttpSession session = signInAsAnn();
-        mvc.perform(get("/api/demo/applications").param("applicantId", String.valueOf(ann.getId())).session(session))
+        mvc.perform(get("/api/applications").param("applicantId", String.valueOf(ann.getId())).session(session))
                 .andExpect(status().isOk());
-        mvc.perform(get("/api/demo/applications").param("applicantId", String.valueOf(bob.getId())).session(session))
+        mvc.perform(get("/api/applications").param("applicantId", String.valueOf(bob.getId())).session(session))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/applicants/" + ann.getId() + "/resumes").session(session)).andExpect(status().isOk());
         mvc.perform(get("/api/applicants/" + bob.getId() + "/resumes").session(session)).andExpect(status().isForbidden());

@@ -7,10 +7,12 @@ import edu.baylor.csi5324.rams.service.AuthenticatedUser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -43,6 +45,17 @@ public class IdentityCheckInterceptor implements HandlerInterceptor {
     /** All users with their roles, used by the React front end after sign in. */
     private static final String USER_LIST = "/api/accounts/directory";
 
+    /** Raw URI pieces that could make the path checked here differ from the path Spring MVC maps. */
+    private static final List<String> SUSPICIOUS = List.of(";", "%3b", "%2f", "%5c", "%2e", "\\", "..");
+
+    /** Decodes and drops ;matrix content the same way Spring MVC does before it picks a controller. */
+    private static final UrlPathHelper PATHS = new UrlPathHelper();
+
+    static {
+        PATHS.setRemoveSemicolonContent(true);
+        PATHS.setUrlDecode(true);
+    }
+
     private final UserAccountRepository accounts;
 
     public IdentityCheckInterceptor(UserAccountRepository accounts) {
@@ -52,7 +65,13 @@ public class IdentityCheckInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws IOException {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        String raw = request.getRequestURI().toLowerCase(Locale.ROOT);
+        for (String piece : SUSPICIOUS) {
+            if (raw.contains(piece)) {
+                return reject(response, HttpServletResponse.SC_BAD_REQUEST, "Invalid request path.");
+            }
+        }
+        String path = normalise(PATHS.getPathWithinApplication(request));
         List<Claim> claims = claims(request, path);
         boolean listOfUsers = path.equals(APPLICANT_LIST) || path.equals(USER_LIST);
         if (claims.isEmpty() && !listOfUsers) {
@@ -76,6 +95,15 @@ public class IdentityCheckInterceptor implements HandlerInterceptor {
             }
         }
         return true;
+    }
+
+    /** Collapses repeated slashes and drops a trailing slash, so /api//applicants/ is checked as /api/applicants. */
+    static String normalise(String path) {
+        String result = path.replaceAll("/{2,}", "/");
+        while (result.length() > 1 && result.endsWith("/")) {
+            result = result.substring(0, result.length() - 1);
+        }
+        return result;
     }
 
     /** Every user id the request names, with the role that id must have. */

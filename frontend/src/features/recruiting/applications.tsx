@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowUpRight, FileText, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { useRecruiting } from './store';
 import { CompanyLogo } from './jobs';
 import { stageClass, formatDate, type Application, type Stage } from './data';
@@ -15,6 +16,8 @@ export function ApplicationsPage({candidates=false}:{candidates?:boolean}) {
   const [tab,setTab]=useState('All');
   const [search,setSearch]=useState('');
   const [selectedId,setSelectedId]=useState<number|null>(null);
+  const [profileId,setProfileId]=useState<number|null>(null);
+  const candidateProfile=applications.find(a=>a.id===profileId);
   const [confirm,setConfirm]=useState<Stage|null>(null);
   const [busy,setBusy]=useState(false);
   const selected=applications.find(a=>a.id===selectedId);
@@ -22,11 +25,15 @@ export function ApplicationsPage({candidates=false}:{candidates?:boolean}) {
   const visible=applications.filter(a=>
     (tab==='All'||(tab==='Active'?activeStages.includes(a.stage):tab==='Offers'?a.stage==='Offer':closedStages.includes(a.stage))) &&
     `${a.name} ${a.email} ${jobs.find(j=>j.id===a.jobId)?.title||''}`.toLowerCase().includes(search.toLowerCase()));
-  const downloadResume = async (application: Application) => {
+  const downloadResume = async (application: Application, preview = false) => {
     if (role !== 'Recruiter' || !actor) {
       toast.error('Only recruiters may download submitted resumes.');
       return;
     }
+    // Open synchronously so browser popup blockers do not reject the PDF preview.
+    const previewWindow = preview && /\.pdf$/i.test(application.resume)
+      ? window.open("about:blank", "_blank") : null;
+    if (previewWindow) previewWindow.opener = null;
     setBusy(true);
     try {
       const response = await fetch(`/api/applications/${application.id}/resume`, {
@@ -39,6 +46,12 @@ export function ApplicationsPage({candidates=false}:{candidates?:boolean}) {
       }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
+      if (previewWindow && !previewWindow.closed && blob.type === 'application/pdf') {
+        previewWindow.location.href = url;
+        window.setTimeout(() => URL.revokeObjectURL(url), 300_000);
+        return;
+      }
+      previewWindow?.close();
       const link = document.createElement('a');
       link.href = url;
       link.download = application.resume || 'resume';
@@ -47,6 +60,7 @@ export function ApplicationsPage({candidates=false}:{candidates?:boolean}) {
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (error) {
+      previewWindow?.close();
       toast.error(error instanceof Error ? error.message : 'Unable to download resume.');
     } finally {
       setBusy(false);
@@ -153,6 +167,11 @@ export function ApplicationsPage({candidates=false}:{candidates?:boolean}) {
                       <span className={`status ${stageClass(a.stage)}`}>{a.stage}</span>
                     </td>
                     <td>
+                      {candidates && role === "Recruiter" && (
+                        <Button variant="outline" size="sm" onClick={() => setProfileId(a.id)}>
+                          View profile
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -175,6 +194,38 @@ export function ApplicationsPage({candidates=false}:{candidates?:boolean}) {
           )}
         </div>
       )}
+      <Sheet open={candidates && role === "Recruiter" && candidateProfile != null}
+        onOpenChange={(open) => { if (!open) setProfileId(null); }}>
+        <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto">
+          {candidateProfile && (
+            <div className="space-y-5">
+              <SheetTitle className="pr-8">{candidateProfile.name}</SheetTitle>
+              <SheetDescription>Candidate profile · {jobs.find(j => j.id === candidateProfile.jobId)?.title ?? 'Application'}</SheetDescription>
+              <dl className="space-y-4 border-t pt-4">
+                {([
+                  ['Full name', candidateProfile.name], ['Email', candidateProfile.email],
+                  ['Phone', candidateProfile.phone], ['Location', candidateProfile.location],
+                  ['Professional headline', candidateProfile.headline], ['About', candidateProfile.bio],
+                ] as const).map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
+                    <dd className="mt-1 whitespace-pre-wrap break-words text-sm">{value?.trim() || 'Not provided'}</dd>
+                  </div>
+                ))}
+              </dl>
+              <section className="space-y-3 border-t pt-4">
+                <h3 className="text-sm font-semibold">Submitted resume</h3>
+                <p className="break-all text-sm text-muted-foreground">{candidateProfile.resume || 'No resume submitted'}</p>
+                {candidateProfile.resume && (
+                  <Button disabled={busy} onClick={() => { void downloadResume(candidateProfile, true); }}>
+                    <FileText className="size-4" />{busy ? 'Loading...' : /\.pdf$/i.test(candidateProfile.resume) ? 'Open resume' : 'Download resume'}
+                  </Button>
+                )}
+              </section>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
       <Dialog
         open={selectedId !== null}
         onOpenChange={(o) => {

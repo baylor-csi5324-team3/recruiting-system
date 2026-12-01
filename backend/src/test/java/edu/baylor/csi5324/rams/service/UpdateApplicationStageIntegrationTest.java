@@ -123,6 +123,8 @@ class UpdateApplicationStageIntegrationTest {
         Recruiter recruiter = recruiters.save(new Recruiter("candidate-r@example.com", "password", "Recruiter", company, AccountStatus.ACTIVE));
         Recruiter outsider = recruiters.save(new Recruiter("candidate-other@example.com", "password", "Other", other, AccountStatus.ACTIVE));
         Applicant applicant = applicants.save(new Applicant("candidate-a@example.com", "password", "Candidate", AccountStatus.ACTIVE));
+        applicant.updateDetails(new ApplicantProfile(applicant.getId(), "Candidate", "candidate-a@example.com", "555-0100", "Waco", "Engineer", "Candidate bio"));
+        applicants.saveAndFlush(applicant);
         JobPosting posting = jobs.save(new JobPosting(new PostingDetails("Engineer", "Test position", "Waco, TX", "FULL_TIME", LocalDate.now().plusYears(1)), recruiter, LocalDateTime.now()));
         Application application = applications.saveAndFlush(new Application(applicant, posting, LocalDateTime.now()));
         service.updateStage(application.getId(), recruiter.getId(), ApplicationStage.UNDER_REVIEW);
@@ -133,6 +135,10 @@ class UpdateApplicationStageIntegrationTest {
         assertEquals(1, candidates.size());
         assertEquals(application.getId(), candidates.get(0).id());
         assertEquals("Candidate", candidates.get(0).name());
+        assertEquals("555-0100", candidates.get(0).phone());
+        assertEquals("Waco", candidates.get(0).location());
+        assertEquals("Engineer", candidates.get(0).headline());
+        assertEquals("Candidate bio", candidates.get(0).bio());
         assertEquals(ApplicationStage.SHORTLISTED, candidates.get(0).stage());
         assertEquals(ApplicationStage.SHORTLISTED, candidates.get(0).history().get(2).getStage());
         assertTrue(service.listRecruiterApplications(outsider.getId()).isEmpty());

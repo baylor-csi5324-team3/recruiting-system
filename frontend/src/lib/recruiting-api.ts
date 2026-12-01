@@ -24,7 +24,7 @@ export type BackendSavedJob = {
   open: boolean;
 };
 
-export type BackendApplication = { id: number; jobId: number; name: string; email: string; stage: string; submittedAt: string; resumeFilename: string | null; history: { stage: string; changedAt: string; changedByUserId: number | null }[] };
+export type BackendApplication = { id: number; jobId: number; name: string; email: string; phone?: string | null; location?: string | null; headline?: string | null; bio?: string | null; stage: string; submittedAt: string; resumeFilename: string | null; history: { stage: string; changedAt: string; changedByUserId: number | null }[] };
 
 export async function api<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, options);
@@ -100,6 +100,7 @@ export function convertSavedJob(row: BackendSavedJob): Job {
 export function convertApplication(row: BackendApplication): Application {
   return {
     id: row.id, jobId: row.jobId, name: row.name, email: row.email,
+    phone: row.phone, location: row.location, headline: row.headline, bio: row.bio,
     stage: fromBackendStage(row.stage), date: new Date(row.submittedAt).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }),
     resume: row.resumeFilename ?? '',
     history: row.history.map(h => ({ stage: fromBackendStage(h.stage),

@@ -39,4 +39,31 @@ includes the Maven Wrapper.
    - recruiter@example.com (recruiter)
    - admin@example.com (administrator)
 
-Run the tests with `./mvnw test` in `backend` (138 tests; they use an in-memory test database, no `.env` needed) and `npm test` in `frontend`.
+## Tests
+
+Run `./mvnw test` in `backend`. There are 160 tests. They use an in-memory test database, so no `.env` is needed.
+Run `npm test` in `frontend`. There are 6 Vitest tests.
+
+## Repository structure
+
+```text
+recruiting-system/
+├── backend/                Spring Boot back end (Java 21, Maven Wrapper)
+│   ├── .env.example        template for backend/.env (DB_URL, DB_USER, DB_PASSWORD)
+│   └── src/
+│       ├── main/java/edu/baylor/csi5324/rams/
+│       │   ├── domain/     entities and enums
+│       │   ├── repository/ Spring Data repositories
+│       │   ├── service/    business logic
+│       │   ├── web/        REST controllers
+│       │   ├── config/     clock, password, login gate, sample-data seeder
+│       │   └── system/     system info endpoint
+│       └── test/           JUnit tests
+├── frontend/               React front end (Vite, TypeScript)
+│   └── src/
+│       ├── features/       recruiting pages and components
+│       ├── lib/            API client and helpers
+│       └── test/           Vitest tests
+└── docs/                   requirements, design, meeting logs, course files
+```
+

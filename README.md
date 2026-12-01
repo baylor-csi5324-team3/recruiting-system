@@ -67,3 +67,9 @@ recruiting-system/
 └── docs/                   requirements, design, meeting logs, course files
 ```
 
+
+## Deployment
+
+- **Back end (Render):** New Blueprint from this repo; `render.yaml` creates the Docker web service `recruiting-system-backend` (free plan, Ohio). Enter `DB_URL`, `DB_USER`, `DB_PASSWORD` (Neon) in the Render dashboard. Health check: `/api/system/info`.
+- **Front end (Vercel):** Import the repo, Root Directory `frontend`, build `npm run build` (framework auto-detected; TanStack Start/Nitro builds its own output). `frontend/vercel.json` forwards `/api/*` to Render; update its URL once Render shows the real service address.
+- **Public URL:** https://YOUR-PROJECT.vercel.app (placeholder)

@@ -24,7 +24,7 @@ export type BackendSavedJob = {
   open: boolean;
 };
 
-export type BackendApplication = { id: number; jobId: number; name: string; email: string; phone?: string | null; location?: string | null; headline?: string | null; bio?: string | null; stage: string; submittedAt: string; resumeFilename: string | null; history: { stage: string; changedAt: string; changedByUserId: number | null }[] };
+export type BackendApplication = { id: number; jobId: number; name: string; email: string; phone?: string | null; location?: string | null; headline?: string | null; bio?: string | null; coverLetter?: string | null; stage: string; submittedAt: string; resumeFilename: string | null; history: { stage: string; changedAt: string; changedByUserId: number | null }[] };
 
 export async function api<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, options);
@@ -44,6 +44,42 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
   }
 
   return res.json() as Promise<T>;
+}
+
+/** Fetch the binary snapshot and translate failures into user-facing messages. */
+export async function fetchSubmittedResume(applicationId: number, recruiterId: number): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/applications/${applicationId}/resume`, {
+      headers: { 'X-Recruiter-Id': String(recruiterId) },
+    });
+  } catch {
+    throw new Error('Unable to connect to the server. Check your connection and try again.');
+  }
+  if (!response.ok) {
+    switch (response.status) {
+      case 400:
+        // The existing backend reports business-rule violations as bad requests.
+        throw new Error('This resume cannot be accessed. Refresh the candidate list and check your permissions.');
+      case 401:
+        throw new Error('Your session has ended. Sign in again to download the resume.');
+      case 403:
+        throw new Error('You do not have permission to download this resume.');
+      case 404:
+        throw new Error('No submitted resume file is available for this application.');
+      case 429:
+        throw new Error('Too many requests. Please wait a moment and try again.');
+      default:
+        throw new Error('Unable to download the resume right now. Please try again later.');
+    }
+  }
+  try {
+    const blob = await response.blob();
+    if (blob.size === 0) throw new Error('Empty file');
+    return blob;
+  } catch {
+    throw new Error('The resume file could not be read. Please try downloading it again.');
+  }
 }
 
 export function bodyJson(data: unknown, headers?: Record<string, string>): RequestInit {
@@ -100,7 +136,7 @@ export function convertSavedJob(row: BackendSavedJob): Job {
 export function convertApplication(row: BackendApplication): Application {
   return {
     id: row.id, jobId: row.jobId, name: row.name, email: row.email,
-    phone: row.phone, location: row.location, headline: row.headline, bio: row.bio,
+    phone: row.phone, location: row.location, headline: row.headline, bio: row.bio, coverLetter: row.coverLetter,
     stage: fromBackendStage(row.stage), date: new Date(row.submittedAt).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }),
     resume: row.resumeFilename ?? '',
     history: row.history.map(h => ({ stage: fromBackendStage(h.stage),

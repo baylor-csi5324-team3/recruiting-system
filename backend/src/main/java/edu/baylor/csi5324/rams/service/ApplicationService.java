@@ -235,6 +235,10 @@ public class ApplicationService {
             throw new ValidationException(
                     "Application stage is required.");
         }
+        if (nextStage == ApplicationStage.WITHDRAWN) {
+            throw new ValidationException(
+                    "Only the applicant can withdraw an application.");
+        }
         if (applicationId == null || recruiterId == null) {
             throw new ValidationException(
                     "Application ID and Recruiter ID are required.");

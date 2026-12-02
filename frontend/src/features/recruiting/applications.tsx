@@ -6,7 +6,7 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/
 import { useRecruiting } from './store';
 import { CompanyLogo } from './jobs';
 import { stageClass, formatDate, type Application, type Stage } from './data';
-import { type UserProfile } from '@/lib/recruiting-api';
+import { fetchSubmittedResume, type UserProfile } from '@/lib/recruiting-api';
 import { toast } from 'sonner';
 
 const activeStages: Stage[]=['Submitted','Under review','Shortlisted','Interview'];
@@ -36,15 +36,7 @@ export function ApplicationsPage({candidates=false}:{candidates?:boolean}) {
     if (previewWindow) previewWindow.opener = null;
     setBusy(true);
     try {
-      const response = await fetch(`/api/applications/${application.id}/resume`, {
-        headers: { 'X-Recruiter-Id': String(actor.id) },
-      });
-      if (!response.ok) {
-        throw new Error(response.status === 404
-          ? 'No submitted resume file is available for this application.'
-          : `Resume download failed (HTTP ${response.status})`);
-      }
-      const blob = await response.blob();
+      const blob = await fetchSubmittedResume(application.id, actor.id);
       const url = URL.createObjectURL(blob);
       if (previewWindow && !previewWindow.closed && blob.type === 'application/pdf') {
         previewWindow.location.href = url;
@@ -213,6 +205,10 @@ export function ApplicationsPage({candidates=false}:{candidates?:boolean}) {
                   </div>
                 ))}
               </dl>
+              <section className="space-y-3 border-t pt-4">
+                <h3 className="text-sm font-semibold">Cover letter</h3>
+                <p className="whitespace-pre-wrap break-words text-sm">{candidateProfile.coverLetter?.trim() || 'No cover letter submitted.'}</p>
+              </section>
               <section className="space-y-3 border-t pt-4">
                 <h3 className="text-sm font-semibold">Submitted resume</h3>
                 <p className="break-all text-sm text-muted-foreground">{candidateProfile.resume || 'No resume submitted'}</p>

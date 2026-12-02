@@ -12,6 +12,7 @@ import {
     loadApplicantApplications,
     loadRecruiterApplications,
     convertApplication,
+    fetchSubmittedResume,
     toBackendStage,
     type Actor,
 } from "@/lib/recruiting-api";
@@ -193,14 +194,52 @@ describe("KAN-80: My Applications real backend", () => {
 describe("KAN-78 and KAN-79: candidate pipeline", () => {
     afterEach(() => vi.unstubAllGlobals());
     it("loads candidates through the real recruiter endpoint and converts shortlisted history", async () => {
-        const row = { id: 10, jobId: 5, name: "Candidate", email: "a@example.com", phone: "555-0100", location: "Waco", headline: "Engineer", bio: "Candidate bio", stage: "SHORTLISTED", submittedAt: "2026-11-18T10:00:00", resumeFilename: "resume.pdf", history: [{ stage: "SHORTLISTED", changedAt: "2026-11-18T11:00:00", changedByUserId: 2 }] };
+        const row = { id: 10, jobId: 5, name: "Candidate", email: "a@example.com", phone: "555-0100", location: "Waco", headline: "Engineer", bio: "Candidate bio", coverLetter: "Dear recruiter,\nI would like to apply.", stage: "SHORTLISTED", submittedAt: "2026-11-18T10:00:00", resumeFilename: "resume.pdf", history: [{ stage: "SHORTLISTED", changedAt: "2026-11-18T11:00:00", changedByUserId: 2 }] };
         const mockFetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [row] });
         vi.stubGlobal("fetch", mockFetch);
         const rows = await loadRecruiterApplications({ id: 2, name: "Recruiter", email: "r@example.com", role: "Recruiter", company: null });
         expect(mockFetch).toHaveBeenCalledExactlyOnceWith("/api/applications/candidates", { headers: { "X-Recruiter-Id": "2" } });
-        expect(convertApplication(rows[0])).toMatchObject({ phone: "555-0100", location: "Waco", headline: "Engineer", bio: "Candidate bio" });
+        expect(convertApplication(rows[0])).toMatchObject({ phone: "555-0100", location: "Waco", headline: "Engineer", bio: "Candidate bio", coverLetter: "Dear recruiter,\nI would like to apply." });
         expect(convertApplication(rows[0]).stage).toBe("Shortlisted");
         expect(convertApplication(rows[0]).history[0].stage).toBe("Shortlisted");
         expect(toBackendStage.Shortlisted).toBe("SHORTLISTED");
+    });
+});
+
+
+describe("Submitted resume download", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("retrieves the original PDF blob with the recruiter identity header", async () => {
+        const pdf = new Blob(["%PDF-1.7"], { type: "application/pdf" });
+        const mockFetch = vi.fn().mockResolvedValue({ ok: true, status: 200, blob: async () => pdf });
+        vi.stubGlobal("fetch", mockFetch);
+
+        expect(await fetchSubmittedResume(10, 2)).toBe(pdf);
+        expect(mockFetch).toHaveBeenCalledExactlyOnceWith("/api/applications/10/resume", {
+            headers: { "X-Recruiter-Id": "2" },
+        });
+    });
+
+    it.each([
+        [400, "This resume cannot be accessed. Refresh the candidate list and check your permissions."],
+        [401, "Your session has ended. Sign in again to download the resume."],
+        [403, "You do not have permission to download this resume."],
+        [404, "No submitted resume file is available for this application."],
+        [429, "Too many requests. Please wait a moment and try again."],
+        [500, "Unable to download the resume right now. Please try again later."],
+    ])("translates HTTP %s into a readable message", async (status, message) => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status }));
+        await expect(fetchSubmittedResume(10, 2)).rejects.toThrow(message);
+    });
+
+    it("handles network errors without exposing technical details", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+        await expect(fetchSubmittedResume(10, 2)).rejects.toThrow("Check your connection and try again.");
+    });
+
+    it("rejects an empty resume file", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob([]) }));
+        await expect(fetchSubmittedResume(10, 2)).rejects.toThrow("The resume file could not be read.");
     });
 });

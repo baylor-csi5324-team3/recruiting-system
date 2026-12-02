@@ -206,6 +206,9 @@ function useRecruitingState() {
           "Offer recorded",
         );
       } else if (role === "Recruiter" && actor) {
+        if (stage === "Withdrawn") {
+          throw new Error("Only the applicant can withdraw an application.");
+        }
         await after(
           () =>
             api(`/api/applications/${app.id}/stage`, {

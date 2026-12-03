@@ -132,43 +132,334 @@ export function ExploreJobs({savedOnly=false}:{savedOnly?:boolean}) {
 }
 
 function JobDetails({job,onClose}:{job:Job|null;onClose:()=>void}) {
-  const {applications,profile,role,actor,saved,toggleSave,submit}=useRecruiting();
+  const { applications, profile, role, actor, saved, toggleSave, submit, resumes } =
+    useRecruiting();
   const [step,setStep]=useState(0);
   const [file,setFile]=useState<File|null>(null);
+  const [existingResumeId, setExistingResumeId] = useState<number | null>(null);
+
+  const [resumeMode, setResumeMode] = useState<"existing" | "upload">("upload");
   const [cover,setCover]=useState('');
   const [submitting,setSubmitting]=useState(false);
   const applied=Boolean(job && applications.some(a=>a.jobId===job.id));
-  const close=()=>{if(submitting)return;setStep(0);setFile(null);setCover('');onClose();};
-  const onSubmit=async(e:FormEvent<HTMLFormElement>)=>{
-    e.preventDefault();
-    if(step===1){if(!file){toast.error('Please select a PDF or DOCX resume.');return;}setStep(2);return;}
-    if(!job || submitting) return;
-    setSubmitting(true);
-    try{const ok=await submit(job,file,cover);if(ok)closeAfterSubmit();}
-    finally{setSubmitting(false);}
+  const close = () => {
+    if (submitting) return;
+
+    setStep(0);
+    setFile(null);
+    setExistingResumeId(null);
+    setResumeMode("upload");
+    setCover("");
+    onClose();
   };
-  const closeAfterSubmit=()=>{setStep(0);setFile(null);setCover('');onClose();};
-  return <Dialog open={Boolean(job)} onOpenChange={o=>{if(!o)close();}}><DialogContent className="max-h-[90vh] max-w-[660px] overflow-y-auto">{job && <>
-    <div className="flex items-center gap-3"><CompanyLogo job={job}/><div><p className="text-xs text-muted-foreground">{job.company}</p><DialogTitle className="mt-1 text-xl">{step?'Apply for ':''}{job.title}</DialogTitle></div></div>
-    <DialogDescription>{job.location} · {job.type}</DialogDescription>
-    {step===0 ? <><div className="flex gap-2"><span className="tag">{job.salary}</span><span className={`status ${job.status.toLowerCase()}`}>{job.status}</span></div>
-      <section className="mt-3"><h3 className="section-heading">About the role</h3><p className="mt-3 text-sm leading-7 text-muted-foreground">{job.description}</p>{job.qualifications&&<><h3 className="section-heading mt-5">Qualifications</h3><p className="mt-3 whitespace-pre-line text-sm leading-7 text-muted-foreground">{job.qualifications}</p></>}<p className="mt-5 flex items-center gap-2 text-xs text-muted-foreground"><Clock className="size-4"/>Applications close {formatDate(job.closes)}</p></section>
-      <div className="mt-4 flex flex-wrap gap-3 border-t pt-5"><Button disabled={applied || job.status!=='Open' || !actor || role!=='Applicant'} onClick={()=>{setFile(null);setStep(1);}}>{applied?<><Check/>Already applied</>:job.status!=='Open'?'Applications closed':<>Apply now<ArrowUpRight/></>}</Button>
-        {role === 'Applicant' && (
-            <Button
-                variant="outline"
-                disabled={job.status !== 'Open' && !saved.includes(job.id)}
-                onClick={() => { void toggleSave(job.id); }}
-            >
-              <Bookmark />
-              {saved.includes(job.id) ? 'Remove saved job' : 'Save job'}
-            </Button>
+  const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (step === 1) {
+      if (resumeMode === "existing" && !resumes.some((r) => r.id === existingResumeId)) {
+        toast.error("Please select an existing resume.");
+        return;
+      }
+
+      if (resumeMode === "upload" && !file) {
+        toast.error("Please upload a PDF or DOCX resume.");
+        return;
+      }
+
+      setStep(2);
+      return;
+    }
+    if (!job || submitting) return;
+    setSubmitting(true);
+    try {
+      const ok = await submit(
+        job,
+        resumeMode === "upload" ? file : null,
+        cover,
+        resumeMode === "existing" ? existingResumeId : null,
+      );
+      if (ok) closeAfterSubmit();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  const closeAfterSubmit = () => {
+    setStep(0);
+    setFile(null);
+    setExistingResumeId(null);  // 新增
+    setResumeMode('upload');    // 新增
+    setCover('');
+    onClose();
+  };
+  return (
+    <Dialog
+      open={Boolean(job)}
+      onOpenChange={(o) => {
+        if (!o) close();
+      }}
+    >
+      <DialogContent className="max-h-[90vh] max-w-[660px] overflow-y-auto">
+        {job && (
+          <>
+            <div className="flex items-center gap-3">
+              <CompanyLogo job={job} />
+              <div>
+                <p className="text-xs text-muted-foreground">{job.company}</p>
+                <DialogTitle className="mt-1 text-xl">
+                  {step ? "Apply for " : ""}
+                  {job.title}
+                </DialogTitle>
+              </div>
+            </div>
+            <DialogDescription>
+              {job.location} · {job.type}
+            </DialogDescription>
+            {step === 0 ? (
+              <>
+                <div className="flex gap-2">
+                  <span className="tag">{job.salary}</span>
+                  <span className={`status ${job.status.toLowerCase()}`}>{job.status}</span>
+                </div>
+                <section className="mt-3">
+                  <h3 className="section-heading">About the role</h3>
+                  <p className="mt-3 text-sm leading-7 text-muted-foreground">{job.description}</p>
+                  {job.qualifications && (
+                    <>
+                      <h3 className="section-heading mt-5">Qualifications</h3>
+                      <p className="mt-3 whitespace-pre-line text-sm leading-7 text-muted-foreground">
+                        {job.qualifications}
+                      </p>
+                    </>
+                  )}
+                  <p className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
+                    <Clock className="size-4" />
+                    Applications close {formatDate(job.closes)}
+                  </p>
+                </section>
+                <div className="mt-4 flex flex-wrap gap-3 border-t pt-5">
+                  <Button
+                    disabled={applied || job.status !== "Open" || !actor || role !== "Applicant"}
+                    onClick={() => {
+                      setFile(null);
+                      setExistingResumeId(resumes[0]?.id ?? null);
+                      setResumeMode(resumes.length > 0 ? "existing" : "upload");
+                      setStep(1);
+                    }}
+                  >
+                    {applied ? (
+                      <>
+                        <Check />
+                        Already applied
+                      </>
+                    ) : job.status !== "Open" ? (
+                      job.status === "Expired" ? (
+                        "Applications expired"
+                      ) : (
+                        "Applications closed"
+                      )
+                    ) : (
+                      <>
+                        Apply now
+                        <ArrowUpRight />
+                      </>
+                    )}
+                  </Button>
+                  {role === "Applicant" && (
+                    <Button
+                      variant="outline"
+                      disabled={job.status !== "Open" && !saved.includes(job.id)}
+                      onClick={() => {
+                        void toggleSave(job.id);
+                      }}
+                    >
+                      <Bookmark />
+                      {saved.includes(job.id) ? "Remove saved job" : "Save job"}
+                    </Button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <form
+                className="space-y-4"
+                onSubmit={(e) => {
+                  void onSubmit(e);
+                }}
+              >
+                <div className="flex items-center gap-3 border-y py-3 text-xs">
+                  <span
+                    className={step === 1 ? "font-semibold text-primary" : "text-muted-foreground"}
+                  >
+                    1. Application materials
+                  </span>
+                  <ArrowRight className="size-3" />
+                  <span
+                    className={step === 2 ? "font-semibold text-primary" : "text-muted-foreground"}
+                  >
+                    2. Review & submit
+                  </span>
+                </div>
+                {step === 1 ? (
+                  <>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="field">
+                        Full name
+                        <input readOnly value={profile.name} />
+                      </label>
+                      <label className="field">
+                        Email
+                        <input readOnly value={profile.email} />
+                      </label>
+                    </div>
+                    <div className="field">
+                      Resume
+                      {resumes.length > 0 && (
+                        <div
+                          className="grid grid-cols-2 gap-3 py-2"
+                          role="group"
+                          aria-label="Resume selection mode"
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={resumeMode === "existing"}
+                            className={`flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors ${
+                              resumeMode === "existing"
+                                ? "border-primary bg-primary/5"
+                                : "border-border bg-background hover:border-primary/50"
+                            }`}
+                            onClick={() => {
+                              setResumeMode("existing");
+                              setFile(null);
+                              setExistingResumeId(resumes[0]?.id ?? null);
+                            }}
+                          >
+                            <BriefcaseBusiness className="size-5 text-primary" />
+
+                            <span className="text-xs font-semibold">Use an existing resume</span>
+
+                            <span className="text-[11px] font-normal text-muted-foreground">
+                              Choose a saved resume
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-pressed={resumeMode === "upload"}
+                            className={`flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors ${
+                              resumeMode === "upload"
+                                ? "border-primary bg-primary/5"
+                                : "border-border bg-background hover:border-primary/50"
+                            }`}
+                            onClick={() => {
+                              setResumeMode("upload");
+                              setExistingResumeId(null);
+                            }}
+                          >
+                            <Upload className="size-5 text-primary" />
+
+                            <span className="text-xs font-semibold">Upload a new resume</span>
+
+                            <span className="text-[11px] font-normal text-muted-foreground">
+                              PDF or DOCX · max 5 MB
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                      {resumeMode === "existing" && resumes.length > 0 ? (
+                        <select
+                          aria-label="Select an existing resume"
+                          value={existingResumeId ?? ""}
+                          onChange={(e) =>
+                            setExistingResumeId(e.target.value ? Number(e.target.value) : null)
+                          }
+                        >
+                          <option value="">Select a resume</option>
+
+                          {resumes.map((resume) => (
+                            <option key={resume.id} value={resume.id}>
+                              {resume.filename}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <label className="cursor-pointer rounded-md border border-dashed p-5 text-center">
+                          <Upload className="mx-auto mb-2 size-5 text-primary" />
+
+                          <span className="block text-xs">{file?.name || "Choose resume"}</span>
+
+                          <span className="text-[10px] text-muted-foreground">
+                            PDF or DOCX · max 5 MB
+                          </span>
+
+                          <input
+                            type="file"
+                            className="sr-only"
+                            accept=".pdf,.docx"
+                            aria-label="Upload application resume"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+
+                              if (
+                                !/\.(pdf|docx)$/i.test(f.name) ||
+                                f.size === 0 ||
+                                f.size > 5 * 1024 * 1024
+                              ) {
+                                toast.error("Invalid resume (max 5 MB)");
+                                setFile(null);
+                                return;
+                              }
+
+                              setFile(f);
+                              setExistingResumeId(null);
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    <label className="field">
+                      Cover letter (optional)
+                      <textarea value={cover} onChange={(e) => setCover(e.target.value)} />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs">
+                      Applicant: {profile.name} · {profile.email}
+                    </p>
+                    <p className="flex items-center gap-2 text-xs">
+                      <BriefcaseBusiness className="size-4" />
+
+                      {resumeMode === "existing"
+                        ? resumes.find((r) => r.id === existingResumeId)?.filename
+                        : file?.name}
+                    </p>
+                    <label className="flex items-start gap-2 text-xs">
+                      <input required type="checkbox" />I confirm that my information is accurate.
+                    </label>
+                  </>
+                )}
+                <div className="flex justify-between border-t pt-4">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={submitting}
+                    onClick={() => setStep(step - 1)}
+                  >
+                    Back
+                  </Button>
+                  <Button type="submit" disabled={submitting}>
+                    {submitting
+                      ? "Submitting..."
+                      : step === 1
+                        ? "Review application"
+                        : "Submit application"}
+                    <ArrowRight />
+                  </Button>
+                </div>
+              </form>
+            )}
+          </>
         )}
-      </div>
-    </> : <form className="space-y-4" onSubmit={e=>{void onSubmit(e);}}><div className="flex items-center gap-3 border-y py-3 text-xs"><span className={step===1?'font-semibold text-primary':'text-muted-foreground'}>1. Application materials</span><ArrowRight className="size-3"/><span className={step===2?'font-semibold text-primary':'text-muted-foreground'}>2. Review & submit</span></div>
-      {step===1?<><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="field">Full name<input readOnly value={profile.name}/></label><label className="field">Email<input readOnly value={profile.email}/></label></div>
-        <div className="field">Resume<label className="cursor-pointer rounded-md border border-dashed p-5 text-center"><Upload className="mx-auto mb-2 size-5 text-primary"/><span className="block text-xs">{file?.name||'Choose resume'}</span><span className="text-[10px] text-muted-foreground">PDF or DOCX · max 5 MB</span><input type="file" className="sr-only" accept=".pdf,.docx" aria-label="Upload application resume" onChange={e=>{const f=e.target.files?.[0];if(!f)return;if(!/\.(pdf|docx)$/i.test(f.name)||f.size===0||f.size>5*1024*1024){toast.error('Invalid resume (max 5 MB)');setFile(null);return;}setFile(f);}}/></label></div><label className="field">Cover letter (optional)<textarea value={cover} onChange={e=>setCover(e.target.value)}/></label>
-        </>:<><p className="text-xs">Applicant: {profile.name} · {profile.email}</p><p className="flex items-center gap-2 text-xs"><BriefcaseBusiness className="size-4"/>{file?.name}</p><label className="flex items-start gap-2 text-xs"><input required type="checkbox"/>I confirm that my information is accurate.</label></>}
-      <div className="flex justify-between border-t pt-4"><Button type="button" variant="ghost" disabled={submitting} onClick={()=>setStep(step-1)}>Back</Button><Button type="submit" disabled={submitting}>{submitting?'Submitting...':step===1?'Review application':'Submit application'}<ArrowRight/></Button></div>
-    </form>}</>}</DialogContent></Dialog>;
+      </DialogContent>
+    </Dialog>
+  );
 }

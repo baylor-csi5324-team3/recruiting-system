@@ -27,6 +27,10 @@ const blankProfile: UserProfile = { name: '', email: '', phone: '', location: ''
 type SignedInUser = { id: number; email: string; role: 'APPLICANT' | 'RECRUITER' | 'ADMINISTRATOR'; name: string };
 /** The profile returned by Update Applicant Profile (GET and PUT /api/profile). */
 type BackendProfile = { applicantId: number; name: string; email: string; phone: string | null; location: string | null; headline: string | null; bio: string | null };
+type BackendResume = {
+  id: number;
+  filename: string;
+};
 const toActor = (u: SignedInUser): Actor => ({ id: u.id, name: u.name, email: u.email, company: null,
   role: u.role === 'RECRUITER' ? 'Recruiter' : u.role === 'ADMINISTRATOR' ? 'Administrator' : 'Applicant' });
 
@@ -51,6 +55,7 @@ function useRecruitingState() {
   );
 
   const [profile, setProfile] = useState<UserProfile>(blankProfile);
+  const [resumes, setResumes] = useState<BackendResume[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   // Every page acts for the signed-in user; the read model adds details such as the recruiter's company.
@@ -86,13 +91,30 @@ function useRecruitingState() {
   const signOut = async () => {
     await fetch('/api/accounts/logout', { method: 'POST' }).catch(() => {});
     setSignedIn(null); setRole('Guest');
+    setResumes([]);
   };
-  const loadProfile = async (id: number): Promise<UserProfile> => {
-    const [p, resumes] = await Promise.all([
-      api<BackendProfile>('/api/profile', { headers: { 'X-Applicant-Id': String(id) } }),
-      api<{ id: number; filename: string }[]>(`/api/applicants/${id}/resumes`)]);
-    return { name: p.name ?? '', email: p.email ?? '', phone: p.phone ?? '', location: p.location ?? '',
-      headline: p.headline ?? '', bio: p.bio ?? '', resume: resumes[0]?.filename ?? '' };
+  const loadProfile = async (id: number) => {
+    const [p, resumeRows] = await Promise.all([
+      api<BackendProfile>("/api/profile", {
+        headers: { "X-Applicant-Id": String(id) },
+      }),
+      api<BackendResume[]>(`/api/applicants/${id}/resumes`),
+    ]);
+
+    const userProfile: UserProfile = {
+      name: p.name ?? "",
+      email: p.email ?? "",
+      phone: p.phone ?? "",
+      location: p.location ?? "",
+      headline: p.headline ?? "",
+      bio: p.bio ?? "",
+      resume: resumeRows[0]?.filename ?? "",
+    };
+
+    return {
+      profile: userProfile,
+      resumes: resumeRows,
+    };
   };
   const refresh = async () => {
     setLoading(true); setError('');
@@ -107,7 +129,13 @@ function useRecruitingState() {
                   ? loadRecruiterApplications(actor)
                   : Promise.resolve([] as BackendApplication[]);
 
-      const profileRequest = applicantId !== null ? loadProfile(applicantId) : Promise.resolve(blankProfile);
+      const profileRequest =
+        applicantId !== null
+          ? loadProfile(applicantId)
+          : Promise.resolve({
+              profile: blankProfile,
+              resumes: [] as BackendResume[],
+            });
 
       const savedRequest = applicantId !== null
           ? api<BackendSavedJob[]>(`/api/applicants/${applicantId}/saved-jobs`)
@@ -116,11 +144,15 @@ function useRecruitingState() {
       const accountsRequest = role === 'Administrator' && actor ? api<BackendUser[]>('/api/accounts', { headers: { 'X-Administrator-Id': String(actor.id) } }).then(rows => rows.map((u): AccountRow => ({ id: u.id, name: u.name, email: u.email, role: fromBackendRole(u.role), active: u.active }))) : Promise.resolve([]);
       const [bj,ba,p,sv,ac] = await Promise.all([jobsRequest,appsRequest,profileRequest,savedRequest,accountsRequest]);
       setJobs(bj.map(convertJob)); setApplications(ba.map(convertApplication));
-      setProfile(p); setSavedJobs(sv); setAccounts(ac);
+      setProfile(p.profile);
+      setResumes(p.resumes);
+      setSavedJobs(sv);
+      setAccounts(ac);
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Failed to load backend data';
       setError(msg); toast.error(msg);
       setJobs([]); setApplications([]); setAccounts([]); setSavedJobs([]); setProfile(blankProfile);
+      setResumes([]);
     } finally { setLoading(false); }
   };
   useEffect(() => { void refresh(); }, [actors, role, signedIn]);
@@ -163,19 +195,79 @@ function useRecruitingState() {
     }
   };
 
-  const submit = async (job: Job, file: File | null, cover: string): Promise<boolean> => {
-    if (!actor || role !== 'Applicant' || !file) { toast.error('Select a resume and applicant'); return false; }
-    if (file.size === 0 || file.size > 5 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(file.name)) {
-      toast.error('Choose a nonempty PDF or DOCX under 5 MB'); return false;
+  const submit = async (
+    job: Job,
+    file: File | null,
+    cover: string,
+    existingResumeId: number | null = null,
+  ): Promise<boolean> => {
+    if (!actor || role !== "Applicant") {
+      toast.error("Please sign in as an applicant.");
+      return false;
     }
+
+    if (!file && existingResumeId === null) {
+      toast.error("Please select an existing resume or upload a new one.");
+      return false;
+    }
+
+    if (file && existingResumeId !== null) {
+      toast.error("Please choose only one resume.");
+      return false;
+    }
+
+    if (
+      file &&
+      (file.size === 0 || file.size > 5 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(file.name))
+    ) {
+      toast.error("Choose a nonempty PDF or DOCX under 5 MB.");
+      return false;
+    }
+
     try {
-      const formData = new FormData(); formData.append('file', file);
-      const resume = await api<{id:number}>(`/api/applicants/${actor.id}/resumes`, { method:'POST', body:formData });
-      await after(() => api(`/api/applications`, { method:'POST', ...bodyJson({
-        applicantId: actor.id, jobPostingId: job.id, resumeId: resume.id, coverLetter: cover
-      }) }), 'Application submitted');
+      let resumeId: number;
+
+      if (existingResumeId !== null) {
+        if (!resumes.some((r) => r.id === existingResumeId)) {
+          toast.error("Please select a valid existing resume.");
+          return false;
+        }
+
+        resumeId = existingResumeId;
+      } else if (file) {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        const resume = await api<{ id: number }>(`/api/applicants/${actor.id}/resumes`, {
+          method: "POST",
+          body: formData,
+        });
+
+        resumeId = resume.id;
+      } else {
+        toast.error("Please select a resume.");
+        return false;
+      }
+
+      await after(
+        () =>
+          api("/api/applications", {
+            method: "POST",
+            ...bodyJson({
+              applicantId: actor.id,
+              jobPostingId: job.id,
+              resumeId: resumeId,
+              coverLetter: cover,
+            }),
+          }),
+        "Application submitted",
+      );
+
       return true;
-    } catch (e) { toast.error(`Submission failed: ${String(e)}`); return false; }
+    } catch (e) {
+      toast.error(`Submission failed: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
   };
   const updateStage = async (app: Application, stage: Stage): Promise<boolean> => {
     try {
@@ -290,10 +382,40 @@ function useRecruitingState() {
       return true;
     } catch (e) { toast.error(String(e)); return false; }
   };
-  return { role, setRole, actor, actors, applicantId, recruiterId, administratorId,
-    signedIn, signIn, signOut, jobs, saved, savedJobDetails, toggleSave, applications, submit, updateStage,
-    accounts, profile, setProfile, saveProfile, uploadProfileResume, saveJob, closeJob, updateAccount, createRecruiter,
-    audit, record, loading, error, refresh };
+  return {
+    role,
+    setRole,
+    actor,
+    actors,
+    applicantId,
+    recruiterId,
+    administratorId,
+    signedIn,
+    signIn,
+    signOut,
+    jobs,
+    saved,
+    savedJobDetails,
+    toggleSave,
+    applications,
+    submit,
+    updateStage,
+    accounts,
+    profile,
+    resumes,
+    setProfile,
+    saveProfile,
+    uploadProfileResume,
+    saveJob,
+    closeJob,
+    updateAccount,
+    createRecruiter,
+    audit,
+    record,
+    loading,
+    error,
+    refresh,
+  };
 }
 type RecruitingState = ReturnType<typeof useRecruitingState>;
 const RecruitingContext = createContext<RecruitingState | null>(null);

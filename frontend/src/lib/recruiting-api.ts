@@ -99,15 +99,38 @@ export const toBackendType = (s: string) => ({ 'Full-time': 'FULL_TIME', 'Part-t
 export const fromBackendType = (s: string) => ({ FULL_TIME: 'Full-time', PART_TIME: 'Part-time',
   INTERNSHIP: 'Internship', CONTRACT: 'Contract' } as Record<string, string>)[s] ?? s;
 export function convertJob(job: BackendJob): Job {
-  const closed = job.status === 'CLOSED' || (job.status === 'PUBLISHED' && job.closingDate < new Date().toISOString().slice(0, 10));
+  const expired =
+    job.status === "PUBLISHED" && job.closingDate < new Date().toISOString().slice(0, 10);
   return {
-    id: job.id, title: job.title, company: job.companyName,
-    logo: job.companyName.trim().split(/\s+/).map(x => x[0]).slice(0,2).join('').toUpperCase(),
-    color: 'green', location: job.location, type: fromBackendType(job.employmentType),
-    mode: 'Not specified', salary: 'Not disclosed', category: 'Not specified', level: 'Not specified',
-    posted: job.postedDate ? new Date(job.postedDate).toLocaleDateString('en-US') : 'Not published',
-    closes: job.closingDate, status: job.status === 'DRAFT' ? 'Draft' : closed ? 'Closed' : 'Open',
-    description: job.description, qualifications: job.qualifications ?? ''
+    id: job.id,
+    title: job.title,
+    company: job.companyName,
+    logo: job.companyName
+      .trim()
+      .split(/\s+/)
+      .map((x) => x[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase(),
+    color: "green",
+    location: job.location,
+    type: fromBackendType(job.employmentType),
+    mode: "Not specified",
+    salary: "Not disclosed",
+    category: "Not specified",
+    level: "Not specified",
+    posted: job.postedDate ? new Date(job.postedDate).toLocaleDateString("en-US") : "Not published",
+    closes: job.closingDate,
+    status:
+      job.status === "DRAFT"
+        ? "Draft"
+        : job.status === "CLOSED"
+          ? "Closed"
+          : expired
+            ? "Expired"
+            : "Open",
+    description: job.description,
+    qualifications: job.qualifications ?? "",
   };
 }
 
@@ -127,20 +150,40 @@ export function convertSavedJob(row: BackendSavedJob): Job {
 
   return {
     ...job,
-    status: row.status === 'DRAFT'
-        ? 'Draft'
-        : row.open ? 'Open' : 'Closed'
+    status:
+      row.status === "DRAFT"
+        ? "Draft"
+        : row.status === "CLOSED"
+          ? "Closed"
+          : row.open
+            ? "Open"
+            : "Expired",
   };
 }
 
 export function convertApplication(row: BackendApplication): Application {
   return {
-    id: row.id, jobId: row.jobId, name: row.name, email: row.email,
-    phone: row.phone, location: row.location, headline: row.headline, bio: row.bio, coverLetter: row.coverLetter,
-    stage: fromBackendStage(row.stage), date: new Date(row.submittedAt).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }),
-    resume: row.resumeFilename ?? '',
-    history: row.history.map(h => ({ stage: fromBackendStage(h.stage),
-      date: new Date(h.changedAt).toLocaleString('en-US'), actor: h.changedByUserId ? `User #${h.changedByUserId}` : 'System' }))
+    id: row.id,
+    jobId: row.jobId,
+    name: row.name,
+    email: row.email,
+    phone: row.phone ?? null,
+    location: row.location ?? null,
+    headline: row.headline ?? null,
+    bio: row.bio ?? null,
+    coverLetter: row.coverLetter ?? null,
+    stage: fromBackendStage(row.stage),
+    date: new Date(row.submittedAt).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
+    resume: row.resumeFilename ?? "",
+    history: row.history.map((h) => ({
+      stage: fromBackendStage(h.stage),
+      date: new Date(h.changedAt).toLocaleString("en-US"),
+      actor: h.changedByUserId ? `User #${h.changedByUserId}` : "System",
+    })),
   };
 }
 

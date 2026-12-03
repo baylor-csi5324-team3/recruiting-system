@@ -9,12 +9,16 @@ import {
 } from "vitest";
 
 import {
-    loadApplicantApplications,
-    loadRecruiterApplications,
-    convertApplication,
-    fetchSubmittedResume,
-    toBackendStage,
-    type Actor,
+  loadApplicantApplications,
+  loadRecruiterApplications,
+  convertApplication,
+  fetchSubmittedResume,
+  toBackendStage,
+  convertJob,
+  convertSavedJob,
+  type BackendJob,
+  type BackendSavedJob,
+  type Actor,
 } from "@/lib/recruiting-api";
 
 describe("KAN-80: My Applications real backend", () => {
@@ -78,12 +82,20 @@ describe("KAN-80: My Applications real backend", () => {
 
         const apps = await loadApplicantApplications(applicant);
 
-        expect(apps).toHaveLength(1);
-        expect(apps[0].id).toBe(10);
-        expect(apps[0].jobId).toBe(5);
-        expect(apps[0].stage).toBe("SUBMITTED");
-        expect(apps[0].resumeFilename).toBe("resume.pdf");
-        expect(apps[0].history).toHaveLength(1);
+      expect(apps).toHaveLength(1);
+
+      const app = apps[0];
+      expect(app).toBeDefined();
+
+      if (!app) {
+        throw new Error("Expected an application.");
+      }
+
+      expect(app.id).toBe(10);
+      expect(app.jobId).toBe(5);
+      expect(app.stage).toBe("SUBMITTED");
+      expect(app.resumeFilename).toBe("resume.pdf");
+      expect(app.history).toHaveLength(1);
 
         // Verify real application endpoint
         expect(mockFetch).toHaveBeenCalledWith(
@@ -136,21 +148,47 @@ describe("KAN-80: My Applications real backend", () => {
             .mockResolvedValueOnce(respond([submission]))
             .mockResolvedValueOnce(respond([updatedTracking]));
 
-        const before = await loadApplicantApplications(applicant);
+      const before = await loadApplicantApplications(applicant);
 
-        expect(before).toHaveLength(1);
-        expect(before[0].stage).toBe("SUBMITTED");
+      expect(before).toHaveLength(1);
 
-        // Applicant refreshes and retrieves updated data
-        const after = await loadApplicantApplications(applicant);
+      const beforeApp = before[0];
+      expect(beforeApp).toBeDefined();
 
-        expect(after).toHaveLength(1);
-        expect(after[0].stage).toBe("UNDER_REVIEW");
+      if (!beforeApp) {
+        throw new Error("Expected an application before refresh.");
+      }
 
-        // Verify stage history also updates
-        expect(after[0].history).toHaveLength(2);
-        expect(after[0].history[1].stage).toBe("UNDER_REVIEW");
-        expect(after[0].history[1].changedByUserId).toBe(2);
+      expect(beforeApp.stage).toBe("SUBMITTED");
+
+      // Applicant refreshes and retrieves updated data
+      const after = await loadApplicantApplications(applicant);
+
+      expect(after).toHaveLength(1);
+
+      const afterApp = after[0];
+      expect(afterApp).toBeDefined();
+
+      if (!afterApp) {
+        throw new Error("Expected an application after refresh.");
+      }
+
+      expect(afterApp.stage).toBe("UNDER_REVIEW");
+
+      // Verify stage history also updates
+      expect(afterApp.history).toHaveLength(2);
+
+      const historyEntry = afterApp.history[1];
+      expect(historyEntry).toBeDefined();
+
+      if (!historyEntry) {
+        throw new Error("Expected an updated stage history entry.");
+      }
+
+      expect(historyEntry.stage).toBe("UNDER_REVIEW");
+      expect(historyEntry.changedByUserId).toBe(2);
+
+
     });
 
     // TEST 3: Applicant has no applications
@@ -199,10 +237,37 @@ describe("KAN-78 and KAN-79: candidate pipeline", () => {
         vi.stubGlobal("fetch", mockFetch);
         const rows = await loadRecruiterApplications({ id: 2, name: "Recruiter", email: "r@example.com", role: "Recruiter", company: null });
         expect(mockFetch).toHaveBeenCalledExactlyOnceWith("/api/applications/candidates", { headers: { "X-Recruiter-Id": "2" } });
-        expect(convertApplication(rows[0])).toMatchObject({ phone: "555-0100", location: "Waco", headline: "Engineer", bio: "Candidate bio", coverLetter: "Dear recruiter,\nI would like to apply." });
-        expect(convertApplication(rows[0]).stage).toBe("Shortlisted");
-        expect(convertApplication(rows[0]).history[0].stage).toBe("Shortlisted");
-        expect(toBackendStage.Shortlisted).toBe("SHORTLISTED");
+      expect(rows).toHaveLength(1);
+
+      const candidate = rows[0];
+      expect(candidate).toBeDefined();
+
+      if (!candidate) {
+        throw new Error("Expected a candidate application.");
+      }
+
+      const application = convertApplication(candidate);
+
+      expect(application).toMatchObject({
+        phone: "555-0100",
+        location: "Waco",
+        headline: "Engineer",
+        bio: "Candidate bio",
+        coverLetter: "Dear recruiter,\nI would like to apply.",
+      });
+
+      expect(application.stage).toBe("Shortlisted");
+      expect(application.history).toHaveLength(1);
+
+      const historyEntry = application.history[0];
+      expect(historyEntry).toBeDefined();
+
+      if (!historyEntry) {
+        throw new Error("Expected a candidate stage history entry.");
+      }
+
+      expect(historyEntry.stage).toBe("Shortlisted");
+      expect(toBackendStage.Shortlisted).toBe("SHORTLISTED");
     });
 });
 
@@ -242,4 +307,108 @@ describe("Submitted resume download", () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob([]) }));
         await expect(fetchSubmittedResume(10, 2)).rejects.toThrow("The resume file could not be read.");
     });
+});
+describe("Job posting expiration and closure", () => {
+  const posting: BackendJob = {
+    id: 1,
+    title: "Software Engineer",
+    description: "Test job description",
+    qualifications: "Programming experience",
+    companyName: "Example Company",
+    location: "Waco",
+    employmentType: "FULL_TIME",
+    closingDate: "2026-12-10",
+    postedDate: "2026-11-20T10:00:00",
+    status: "PUBLISHED",
+  };
+
+  const savedPosting: BackendSavedJob = {
+    savedJobId: 1,
+    jobPostingId: posting.id,
+    jobTitle: posting.title,
+    companyName: posting.companyName,
+    location: posting.location,
+    employmentType: posting.employmentType,
+    description: posting.description,
+    qualifications: posting.qualifications,
+    postedDate: posting.postedDate,
+    status: "PUBLISHED",
+    closingDate: posting.closingDate,
+    savedAt: "2026-11-25T10:00:00",
+    open: true,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows a published job with a future closing date as Open", () => {
+    expect(convertJob(posting).status).toBe("Open");
+  });
+
+  it("keeps a job Open on its closing date", () => {
+    expect(
+      convertJob({
+        ...posting,
+        closingDate: "2026-12-02",
+      }).status,
+    ).toBe("Open");
+  });
+
+  it("shows a published job past its closing date as Expired", () => {
+    expect(
+      convertJob({
+        ...posting,
+        closingDate: "2026-12-01",
+      }).status,
+    ).toBe("Expired");
+  });
+
+  it("shows a manually closed job as Closed", () => {
+    expect(
+      convertJob({
+        ...posting,
+        status: "CLOSED",
+      }).status,
+    ).toBe("Closed");
+  });
+
+  it("keeps a draft as Draft even after its closing date", () => {
+    expect(
+      convertJob({
+        ...posting,
+        status: "DRAFT",
+        closingDate: "2026-12-01",
+      }).status,
+    ).toBe("Draft");
+  });
+
+  it("shows an open saved job as Open", () => {
+    expect(convertSavedJob(savedPosting).status).toBe("Open");
+  });
+
+  it("shows an expired saved job as Expired", () => {
+    expect(
+      convertSavedJob({
+        ...savedPosting,
+        closingDate: "2026-12-01",
+        open: false,
+      }).status,
+    ).toBe("Expired");
+  });
+
+  it("shows a manually closed saved job as Closed", () => {
+    expect(
+      convertSavedJob({
+        ...savedPosting,
+        status: "CLOSED",
+        open: false,
+      }).status,
+    ).toBe("Closed");
+  });
 });

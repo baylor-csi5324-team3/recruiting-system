@@ -208,7 +208,6 @@ function PostingForm({job,onSave,onCancel,working}:{job:Job;onSave:(j:Job)=>Prom
       <label className="field">
         Qualifications
         <textarea
-          required
           maxLength={2000}
           value={draft.qualifications}
           onChange={(e) => edit("qualifications", e.target.value)}

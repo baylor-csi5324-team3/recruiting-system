@@ -82,11 +82,11 @@ public class AccountService {
     private UserAccount replaceWithRole(UserAccount account, Role newRole, AccountStatus newStatus, String companyName,
                                         Administrator admin, LocalDateTime time) {
         String company = companyName == null ? "" : companyName.trim();
-        if (newRole == Role.RECRUITER && company.isEmpty()) {
-            throw new ValidationException("Provide the company the recruiter works for.");
-        }
         if (account.getId().equals(admin.getId())) {
             throw new ValidationException("Administrators cannot change their own role.");
+        }
+        if (newRole == Role.RECRUITER && company.isEmpty()) {
+            throw new ValidationException("Provide the company the recruiter works for.");
         }
         String dependentRecords = dependentRecords(account);                            // 3.1.5.1
         if (dependentRecords != null) {
